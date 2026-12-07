@@ -84,7 +84,7 @@ if st.session_state["authentication_status"] is not True:
     if st.session_state["authentication_status"] == False:
         st.error('Usuario o contraseña incorrectos.')
     elif st.session_state["authentication_status"] == None:
-        st.warning('Por favor, ingresa tus credenciales para acceder al sistema Bruselas v 3.20')
+        st.warning('Por favor, ingresa tus credenciales para acceder al sistema Bruselas v 4.00')
 
 else:
     # 1. ENCABEZADO "BRUSELAS" AL INICIO DE TODO
@@ -247,7 +247,7 @@ else:
                     except Exception as e: st.error(f"Error en la operación: {str(e)}")
 
     
-   # ==========================================
+    # ==========================================
     # MÓDULO 2: RESUMEN CEO & PROYECCIONES
     # ==========================================
     elif menu == "📊 Resumen CEO & Proyecciones":
@@ -255,190 +255,350 @@ else:
         df = obtener_datos()
         
         if df is not None:
-            # --- PANEL DE FILTROS EN COLUMNAS CON EXTRACCIÓN PROTEGIDA ---
-            f_col1, f_col2, f_col3, f_col4 = st.columns(4)
+           # --- 1. PANEL DE FILTROS + SLIDER DE META ---
+            f_col1, f_col2, f_col3, f_col4, f_col5 = st.columns([1, 1, 1.1, 1.1, 1.2])
+        
+        with f_col1:
+            anios_limpios = df["Año"].dropna().astype(str).unique()
+            años_filtrados = sorted([a for a in anios_limpios if a.strip() != ""])
+            años_disponibles = ["TODOS"] + años_filtrados
+            ano_sel = st.selectbox("📅 Año de Análisis", años_disponibles, index=len(años_disponibles)-1)
+        
+        with f_col2:
+            meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+            mes_sel = st.selectbox("📆 Mes para KPIs", meses_disp, index=0)
+        
+        with f_col3:
+            tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
+            tiendas_filtradas = sorted([t for t in tiendas_limpias if t.strip() != ""])
+            tiendas_disp = ["TODAS"] + tiendas_filtradas
+            tienda_sel = st.selectbox("🏬 Sucursal", tiendas_disp)
             
-            with f_col1:
-                anios_limpios = df["Año"].dropna().astype(str).unique()
-                años_disponibles = sorted([a for a in anios_limpios if a.strip() != ""])
-                ano_sel = st.selectbox("📅 Año de Análisis", años_disponibles, index=len(años_disponibles)-1)
-            
-            with f_col2:
-                # NUEVO FILTRO: Afecta a los KPIs, Barras por Tienda y Pie por Familia (Menos a la gráfica de tendencia)
-                meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-                mes_sel = st.selectbox("📆 Mes para KPIs y Sectores", meses_disp, index=0)
-            
-            with f_col3:
-                tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
-                tiendas_filtradas = sorted([t for t in tiendas_limpias if t.strip() != ""])
-                tiendas_disp = ["TODAS"] + tiendas_filtradas
-                tienda_sel = st.selectbox("🏬 Filtrar por Sucursal", tiendas_disp)
-                
-            with f_col4:
-                familias_limpias = df["Familia"].dropna().astype(str).unique()
-                familias_filtradas = sorted([f for f in familias_limpias if f.strip() != ""])
-                familias_disp = ["TODAS"] + familias_filtradas
-                familia_sel = st.selectbox("📦 Filtrar por Familia", familias_disp)
+        with f_col4:
+            familias_limpias = df["Familia"].dropna().astype(str).unique()
+            familias_filtradas = sorted([f for f in familias_limpias if f.strip() != ""])
+            familias_disp = ["TODAS"] + familias_filtradas
+            familia_sel = st.selectbox("📦 Familia", familias_disp)
 
-            # --- MAPEO CRONOLÓGICO SEGURO ---
-            meses_map = {
-                "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4, "Mayo": 5, "Junio": 6,
-                "Julio": 7, "Agosto": 8, "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
-            }
+        with f_col5:
+            pct_meta = st.slider(
+                "🎯 Meta Crecimiento (%)",
+                min_value=-20,
+                max_value=50,
+                value=5,
+                step=1,
+                format="%d%%",
+                key="ventas_slider_meta"
+            )
+
+        factor_meta = 1 + (pct_meta / 100.0)
+
+        # --- 2. MAPEO CRONOLÓGICO SEGURO ---
+        meses_map = {
+            "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4, "Mayo": 5, "Junio": 6,
+            "Julio": 7, "Agosto": 8, "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
+        }
+        nombres_meses = {v: k for k, v in meses_map.items()}
+        
+        df_time = df.copy()
+        df_time["Mes_Limpio"] = df_time["Mes"].astype(str).str.strip().str.capitalize()
+        df_time["Mes_Num"] = df_time["Mes_Limpio"].map(meses_map).fillna(1).astype(int)
+        
+        if tienda_sel != "TODAS":
+            df_time = df_time[df_time["Nombre TIENDA"].astype(str) == tienda_sel]
+        if familia_sel != "TODAS":
+            df_time = df_time[df_time["Familia"].astype(str) == familia_sel]
             
-            df_time = df.copy()
-            df_time["Mes_Limpio"] = df_time["Mes"].astype(str).str.strip().str.capitalize()
-            df_time["Mes_Num"] = df_time["Mes_Limpio"].map(meses_map).fillna(1).astype(int)
-            
-            # --- APLICACIÓN DE FILTROS EN DATA GENERAL (Para Gráfica de Tendencia Principal) ---
-            if tienda_sel != "TODAS":
-                df_time = df_time[df_time["Nombre TIENDA"].astype(str) == tienda_sel]
-            if familia_sel != "TODAS":
-                df_time = df_time[df_time["Familia"].astype(str) == familia_sel]
-                
-            # Base de datos anual inalterada por mes para la primera gráfica de tendencia lineal
+        if ano_sel != "TODOS":
             df_ano_tendencia = df_time[df_time["Año"].astype(str) == str(ano_sel)]
-
-            # Consolidación cronológica para la tendencia
-            df_cronologico = df_time.groupby(["Año", "Mes_Limpio", "Mes_Num"]).agg({"Valor": "sum"}).reset_index()
-            df_cronologico = df_cronologico.rename(columns={"Mes_Limpio": "Mes"})
-            
-            df_cronologico["Mes_Str"] = df_cronologico["Mes_Num"].astype(str).str.zfill(2)
-            df_cronologico["Eje_X_Texto"] = df_cronologico["Año"].astype(str) + "-" + df_cronologico["Mes_Str"] + "-" + df_cronologico["Mes"]
-            df_cronologico = df_cronologico.sort_values(by=["Año", "Mes_Num"]).reset_index(drop=True)
-            df_cronologico["Eje_X_Num"] = df_cronologico["Año"].astype(int) * 12 + df_cronologico["Mes_Num"]
-            
-            # --- CÁLCULO DE PROYECCIÓN AL SIGUIENTE MES ---
-            if len(df_cronologico) > 1:
-                x = df_cronologico["Eje_X_Num"].values
-                y = df_cronologico["Valor"].values
-                slope, intercept = np.polyfit(x, y, 1)
-                
-                prox_x = x[-1] + 1
-                prediccion_proximo_mes = slope * prox_x + intercept
-                if prediccion_proximo_mes < 0: prediccion_proximo_mes = y[-1] * 1.02
-                
-                ultimo_mes_num = df_cronologico["Mes_Num"].iloc[-1]
-                ultimo_ano_num = int(df_cronologico["Año"].iloc[-1])
-                
-                if ultimo_mes_num == 12:
-                    prox_mes_num = 1
-                    prox_ano_num = ultimo_ano_num + 1
-                else:
-                    prox_mes_num = ultimo_mes_num + 1
-                    prox_ano_num = ultimo_ano_num
-                    
-                nombres_meses = {v: k for k, v in meses_map.items()}
-                nombre_prox_mes_etiqueta = nombres_meses[prox_mes_num]
-                
-                prox_mes_str = str(prox_mes_num).zfill(2)
-                eje_x_proyeccion = f"{prox_ano_num}-{prox_mes_str}-{nombre_prox_mes_etiqueta}"
-                nombre_prox_mes_kpi = f"{nombre_prox_mes_etiqueta} {prox_ano_num}"
-            else:
-                prediccion_proximo_mes = df_time["Valor"].sum() * 0.08
-                eje_x_proyeccion = "2026-06-Junio"
-                nombre_prox_mes_kpi = "Junio 2026"
-
-            # Construcción de capas de graficación temporal
-            df_plot_historico = df_cronologico[["Eje_X_Texto", "Valor"]].copy()
-            df_plot_historico["Tipo"] = "Ventas Reales Históricas"
-            
-            df_plot_proyeccion = pd.DataFrame([
-                {"Eje_X_Texto": df_cronologico["Eje_X_Texto"].iloc[-1], "Valor": df_cronologico["Valor"].iloc[-1], "Tipo": "Proyección de Tendencia"},
-                {"Eje_X_Texto": eje_x_proyeccion, "Valor": prediccion_proximo_mes, "Tipo": "Proyección de Tendencia"}
-            ])
-            
-            df_grafico_completo = pd.concat([df_plot_historico, df_plot_proyeccion]).reset_index(drop=True)
-            lista_orden_secuencial = list(df_cronologico["Eje_X_Texto"].unique()) + [eje_x_proyeccion]
-
-            # --- LOGICA DEL FILTRO DE MES INDEPENDIENTE (Para KPIs y Gráficas de Abajo) ---
-            df_mes_especifico = df_ano_tendencia.copy()
-            if mes_sel != "TODOS":
-                df_mes_especifico = df_mes_especifico[df_mes_especifico["Mes_Limpio"] == mes_sel.capitalize()]
-
-            # KPIs Superiores macro recalculados dinámicamente según el mes seleccionado
-            v_totales = df_mes_especifico["Valor"].sum()
-            c_totales = df_mes_especifico["Costo"].sum()
-            m_total_q = v_totales - c_totales
-            
-            m1, m2, m3 = st.columns(3)
-            # Si se selecciona un mes, la tarjeta cambia el nombre del título para avisarle al CEO
-            titulo_ventas = f"VENTAS NETAS ({mes_sel.upper()})" if mes_sel != "TODOS" else "VENTAS NETAS TOTALES"
-            titulo_margen = f"MARGEN DE UTILIDAD ({mes_sel.upper()})" if mes_sel != "TODOS" else "MARGEN DE UTILIDAD BRUTA"
-            
-            m1.metric(titulo_ventas, f"Q {v_totales / 1e6:,.2f}M" if v_totales >= 1e6 else f"Q {v_totales / 1e3:,.1f}K" if v_totales >= 1e3 else f"Q {v_totales:,.2f}")
-            # m2.metric(titulo_margen, f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}")
-            m2.metric(titulo_margen , f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}" , f"% {(m_total_q / v_totales)*100:,.1f}")
-            m3.metric(f"PROYECCIÓN ALGORÍTMICA ({nombre_prox_mes_kpi.upper()})", f"Q {prediccion_proximo_mes / 1e6:,.2f}M")
-            
-            st.markdown("---")
-            st.subheader("📉 Análisis de Tendencia Histórica y Línea de Predicción Financiera")
-            
-            # --- 1. GRÁFICA DE TENDENCIA PRINCIPAL (ANCHO COMPLETO - NO AFECTADA POR EL MES) ---
-            fig = px.line(
-                df_grafico_completo, x="Eje_X_Texto", y="Valor", color="Tipo",
-                category_orders={"Eje_X_Texto": lista_orden_secuencial},
-                color_discrete_sequence=[COLOR_PRIMARIO, COLOR_ACENTO], markers=True
-            )
-            fig.update_layout(
-                paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='white', margin=dict(l=20, r=20, t=10, b=40),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title=None),
-                yaxis=dict(showgrid=True, gridcolor='#EAE6DF', title="Montos de Venta (Q)", tickformat=",.2s"),
-                xaxis=dict(showgrid=True, gridcolor='#EAE6DF', tickangle=-30, title=None, type='category')
-            )
-            fig.for_each_trace(lambda t: t.update(line=dict(dash='dash', width=3)) if t.name == "Proyección de Tendencia" else t.update(line=dict(width=3)))
-            st.plotly_chart(fig, use_container_width=True)
-            
-            st.markdown("<br>", unsafe_allow_html=True)
-            
-            # --- SECCIÓN DE DISTRIBUCIÓN SECUNDARIA EN PARALELO (AFECTADAS POR EL MES) ---
-            sub_titulo_sectores = f"📊 Distribución Comercial del Periodo: {mes_sel}" if mes_sel != "TODOS" else "📊 Distribución Comercial del Periodo Completo"
-            st.subheader(sub_titulo_sectores)
-            g_col1, g_col2 = st.columns(2)
-            
-            with g_col1:
-                # --- GRÁFICA 2: VENTAS POR TIENDA (Barras delgadas - Afectada por el Mes) ---
-                df_tiendas = df_mes_especifico.groupby("Nombre TIENDA").agg({"Valor": "sum"}).reset_index()
-                df_tiendas = df_tiendas[df_tiendas["Nombre TIENDA"].astype(str).str.strip() != ""]
-                df_tiendas = df_tiendas.sort_values(by="Valor", ascending=False)
-                
-                fig_tiendas = px.bar(
-                    df_tiendas, x="Nombre TIENDA", y="Valor",
-                    title="Ventas por Sucursal (Mayor a Menor)",
-                    color_discrete_sequence=[COLOR_PRIMARIO],
-                    text_auto=",.2s"
-                )
-                fig_tiendas.update_layout(
-                    paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='white', bargap=0.5,
-                    margin=dict(l=10, r=10, t=40, b=80),
-                    xaxis_title="", yaxis_title="Ventas (Q)",yaxis=dict(showgrid=True, gridcolor='#EAE6DF', tickformat=",.2s"),xaxis=dict(type='category', tickangle=-45, dtick=1, showticklabels=True))
-                st.plotly_chart(fig_tiendas, use_container_width=True)
-                
-            with g_col2:
-                # --- GRÁFICA 3: VENTAS POR FAMILIA DE PRODUCTO (Pie - Afectada por el Mes) ---
-                df_familias = df_mes_especifico.groupby("Familia").agg({"Valor": "sum"}).reset_index()
-                df_familias = df_familias[df_familias["Familia"].astype(str).str.strip() != ""]
-                colores_pie = [COLOR_PRIMARIO, COLOR_ACENTO, "#3D2419", "#EAE6DF", "#8C857B", "#1A365D"]
-                fig_pie = px.pie(
-                    df_familias, values="Valor", names="Familia",
-                    title="Participación de Ventas por Familia de Producto",
-                    color_discrete_sequence=colores_pie,
-                    hole=0.3
-                )
-                fig_pie.update_traces(
-                    textposition='inside',
-                    textinfo='percent+label',
-                    hovertemplate="%{label} Venta: Q %{value:,.2f} Participación: %{percent}"
-                )
-                fig_pie.update_layout(
-                    paper_bgcolor='rgba(0,0,0,0)',
-                    margin=dict(l=10, r=10, t=40, b=20),
-                    legend=dict(orientation="h", yanchor="top", y=-0.05, xanchor="center", x=0.5)
-                )
-                st.plotly_chart(fig_pie, use_container_width=True)
-
+            df_cronologico_base = df_time[df_time["Año"].astype(str) == str(ano_sel)]
         else:
-            st.warning("No hay matriz de datos históricos activa. Cargue un archivo en la primera pestaña.")            
+            df_ano_tendencia = df_time.copy()
+            df_cronologico_base = df_time.copy()
+
+        df_cronologico = df_cronologico_base.groupby(["Año", "Mes_Limpio", "Mes_Num"]).agg({"Valor": "sum"}).reset_index()
+        df_cronologico = df_cronologico.rename(columns={"Mes_Limpio": "Mes"})
+        df_cronologico["Año_Int"] = df_cronologico["Año"].astype(int)
+        df_cronologico = df_cronologico.sort_values(by=["Año_Int", "Mes_Num"]).reset_index(drop=True)
+        
+        # Etiqueta con nombre corto del mes y año: "Ene 26", "Feb 26", etc.
+        df_cronologico["Eje_X_Corto"] = df_cronologico["Mes"].str[:3] + " " + df_cronologico["Año_Int"].astype(str).str[-2:]
+
+        # --- 3. CÁLCULO DE PROYECCIÓN DEL MES EN CURSO Y AVANCE REAL ---
+        if len(df_cronologico) >= 2:
+            fila_cerrada = df_cronologico.iloc[-2]
+            fila_actual = df_cronologico.iloc[-1]
+
+            mes_cerrado_nombre = fila_cerrada["Mes"]
+            ano_cerrado_num = int(fila_cerrada["Año_Int"])
+            monto_mes_cerrado = fila_cerrada["Valor"]
+
+            mes_obj_nombre = fila_actual["Mes"]
+            mes_obj_num = int(fila_actual["Mes_Num"])
+            ano_obj_num = int(fila_actual["Año_Int"])
+            eje_x_objetivo = fila_actual["Eje_X_Corto"]
+            monto_avance_actual = fila_actual["Valor"]
+
+            df_cerrados = df_cronologico.iloc[:-1].copy()
+
+        elif len(df_cronologico) == 1:
+            fila_cerrada = df_cronologico.iloc[-1]
+            mes_cerrado_nombre = fila_cerrada["Mes"]
+            ano_cerrado_num = int(fila_cerrada["Año_Int"])
+            monto_mes_cerrado = fila_cerrada["Valor"]
+
+            ultimo_idx = int(fila_cerrada["Mes_Num"])
+            mes_obj_num = (ultimo_idx % 12) + 1
+            ano_obj_num = ano_cerrado_num + 1 if ultimo_idx == 12 else ano_cerrado_num
+            mes_obj_nombre = nombres_meses[mes_obj_num]
+            eje_x_objetivo = f"{mes_obj_nombre[:3]} {str(ano_obj_num)[-2:]}"
+            monto_avance_actual = 0
+
+            df_cerrados = df_cronologico.copy()
+        else:
+            mes_cerrado_nombre = "N/A"
+            ano_cerrado_num = 2026
+            monto_mes_cerrado = 0
+            mes_obj_nombre = "Siguiente"
+            ano_obj_num = 2026
+            eje_x_objetivo = "Dic 26"
+            monto_avance_actual = 0
+            df_cerrados = pd.DataFrame(columns=["Eje_X_Corto", "Valor", "Mes"])
+
+        base_calculo = monto_mes_cerrado
+        origen_base = f"vs {mes_cerrado_nombre} {ano_cerrado_num}"
+
+        ano_anterior_obj = ano_obj_num - 1
+        venta_ano_ant = df_time[
+            (df_time["Año"].astype(int) == ano_anterior_obj) & 
+            (df_time["Mes_Num"] == mes_obj_num)
+        ]["Valor"].sum()
+
+        if venta_ano_ant > 0:
+            base_calculo = venta_ano_ant
+            origen_base = f"vs {mes_obj_nombre} {ano_anterior_obj}"
+
+        prediccion_mes_actual = base_calculo * factor_meta
+        pct_cumplimiento = (monto_avance_actual / prediccion_mes_actual * 100) if prediccion_mes_actual > 0 else 0
+
+        # --- 4. LÓGICA DEL FILTRO DE MES INDEPENDIENTE (Para KPIs) ---
+        df_mes_especifico = df_ano_tendencia.copy()
+        if mes_sel != "TODOS":
+            df_mes_especifico = df_mes_especifico[df_mes_especifico["Mes_Limpio"] == mes_sel.capitalize()]
+
+        v_totales = df_mes_especifico["Valor"].sum()
+        c_totales = df_mes_especifico["Costo"].sum()
+        m_total_q = v_totales - c_totales
+        porcentaje_margen = (m_total_q / v_totales) * 100 if v_totales != 0 else 0
+
+        def fmt_q(val):
+            if abs(val) >= 1e6:
+                return f"Q {val / 1e6:,.2f}M"
+            elif abs(val) >= 1e3:
+                return f"Q {val / 1e3:,.1f}K"
+            return f"Q {val:,.2f}"
+
+        m1, m2, m3 = st.columns(3)
+        sufijo_titulo = f" - {ano_sel}" if ano_sel != "TODOS" else " - HISTÓRICO TOTAL"
+        titulo_ventas = f"VENTAS NETAS ({mes_sel.upper()}{sufijo_titulo})" if mes_sel != "TODOS" else f"VENTAS NETAS TOTALES{sufijo_titulo}"
+        titulo_margen = f"MARGEN DE UTILIDAD ({mes_sel.upper()}{sufijo_titulo})" if mes_sel != "TODOS" else f"MARGEN DE UTILIDAD BRUTA{sufijo_titulo}"
+        
+        with m1:
+            st.metric(titulo_ventas, fmt_q(v_totales), f"Exacto: Q {v_totales:,.2f}")
+        with m2:
+            st.metric(titulo_margen, fmt_q(m_total_q), f"% {porcentaje_margen:,.1f} margen")
+        with m3:
+            signo = "+" if pct_meta >= 0 else ""
+            color_badge = "#09AB3B" if pct_meta >= 0 else "#FF2B2B"
+            bg_badge = "rgba(9, 171, 59, 0.1)" if pct_meta >= 0 else "rgba(255, 43, 43, 0.1)"
+            flecha = "↑" if pct_meta >= 0 else "↓"
+
+            st.markdown(f"""
+            <div style="padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(49, 51, 63, 0.2); background-color: transparent;">
+                <div style="font-size: 13px; opacity: 0.85; margin-bottom: 4px; font-weight: 600;">
+                    🎯 PROYECCIÓN {mes_obj_nombre.upper()} {ano_obj_num} ({signo}{pct_meta}%)
+                </div>
+                <div style="font-size: 30px; font-weight: 700; line-height: 1.15; margin-bottom: 6px;">
+                    {fmt_q(prediccion_mes_actual)}
+                </div>
+                <div style="display: inline-block; padding: 3px 8px; border-radius: 6px; background-color: {bg_badge}; color: {color_badge}; font-size: 12px; font-weight: 600; line-height: 1.35;">
+                    {flecha} Base: {fmt_q(base_calculo)}<br>
+                    <span style="font-weight: 500;">({origen_base})</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        
+        st.markdown("---")
+        st.subheader("📉 Tendencia de Ventas Mensual, Proyección y Avance Real")
+        st.caption("Ingresos mensuales cerrados, meta proyectada y avance acumulado del mes en curso (Q quetzales)")
+        
+        # --- 5. GRÁFICA DE TENDENCIA ESTILO BARRAS DORADAS + LÍNEA + PROYECCIÓN ---
+        fig = go.Figure()
+
+        fig.add_trace(go.Bar(
+            x=df_cerrados["Eje_X_Corto"],
+            y=df_cerrados["Valor"],
+            name="Venta Cerrada Q",
+            width=0.45,
+            marker_color="#D9B36C",
+            marker_line_color="#C29B68",
+            marker_line_width=1,
+            customdata=df_cerrados["Mes"],
+            hovertemplate="<b>Periodo:</b> %{x} (%{customdata})<br><b>Venta Real:</b> Q %{y:,.2f}<extra></extra>"
+        ))
+
+        fig.add_trace(go.Scatter(
+            x=df_cerrados["Eje_X_Corto"],
+            y=df_cerrados["Valor"],
+            mode="lines+markers",
+            name="Tendencia Real",
+            line=dict(color="#1A365D", width=2.5, shape="spline"),
+            marker=dict(size=7, color="#1A365D"),
+            hoverinfo="skip"
+        ))
+
+        if monto_avance_actual > 0:
+            fig.add_trace(go.Bar(
+                x=[eje_x_objetivo],
+                y=[monto_avance_actual],
+                name=f"Avance {mes_obj_nombre} ({pct_cumplimiento:.1f}%)",
+                width=0.45,
+                marker_color="rgba(46, 139, 87, 0.78)",
+                marker_line_color="#2E8B57",
+                marker_line_width=1.5,
+                hovertemplate=f"<b>Periodo:</b> %{{x}} ({mes_obj_nombre})<br><b>Avance Actual:</b> Q %{{y:,.2f}}<br><b>Cumplimiento Meta:</b> {pct_cumplimiento:.1f}%<extra></extra>"
+            ))
+
+        if not df_cerrados.empty:
+            x_proy = [df_cerrados["Eje_X_Corto"].iloc[-1], eje_x_objetivo]
+            y_proy = [df_cerrados["Valor"].iloc[-1], prediccion_mes_actual]
+            
+            fig.add_trace(go.Scatter(
+                x=x_proy,
+                y=y_proy,
+                mode="lines+markers",
+                name=f"Meta {mes_obj_nombre} ({signo}{pct_meta}%)",
+                line=dict(color="#C29B68", width=3, dash="dash"),
+                marker=dict(size=10, symbol="diamond", color="#1A365D", line=dict(width=1.5, color="#C29B68")),
+                hovertemplate=f"<b>Periodo:</b> %{{x}} ({mes_obj_nombre})<br><b>Meta Proyectada:</b> Q %{{y:,.2f}}<extra></extra>"
+            ))
+
+        fig.update_layout(
+            barmode="overlay",
+            hovermode="x unified",
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="left",
+                x=0,
+                itemclick=False,
+                itemdoubleclick=False
+            ),
+            margin=dict(l=20, r=20, t=40, b=20),
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            xaxis=dict(
+                title="",
+                type="category",
+                gridcolor="#EAE6DF",
+                tickangle=-45,
+                tickfont=dict(size=10),
+                fixedrange=True
+            ),
+            yaxis=dict(
+                title="Montos de Venta (Q)",
+                gridcolor="#EAE6DF",
+                tickprefix="Q ",
+                fixedrange=True
+            )
+        )
+
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})   
+
+
+        # --- 6. DISTRIBUCIÓN COMERCIAL DEL PERIODO (GRÁFICAS INFERIORES) ---
+        st.markdown("---")
+        st.subheader("📊 Distribución Comercial del Periodo Completo")
+        
+        col_inf1, col_inf2 = st.columns([1.2, 1])
+
+        with col_inf1:
+            st.markdown("#### Ventas por Sucursal (Mayor a Menor)")
+            df_suc = df_mes_especifico.groupby("Nombre TIENDA")["Valor"].sum().reset_index()
+            df_suc = df_suc.sort_values(by="Valor", ascending=False)
+
+            fig_suc = px.bar(
+                df_suc,
+                x="Nombre TIENDA",
+                y="Valor",
+                color_discrete_sequence=["#2B1B12"],
+                labels={"Nombre TIENDA": "", "Valor": "Ventas (Q)"}
+            )
+            fig_suc.update_traces(
+                marker_line_color="#C29B68",
+                marker_line_width=0.8,
+                hovertemplate="<b>Sucursal:</b> %{x}<br><b>Ventas:</b> Q %{y:,.2f}<extra></extra>"
+            )
+            fig_suc.update_layout(
+                margin=dict(l=10, r=10, t=15, b=20),
+                plot_bgcolor="rgba(0,0,0,0)",
+                paper_bgcolor="rgba(0,0,0,0)",
+                xaxis=dict(
+                    title="",
+                    tickangle=-45,
+                    tickfont=dict(size=9),
+                    fixedrange=True
+                ),
+                yaxis=dict(
+                    title="Ventas (Q)",
+                    gridcolor="#EAE6DF",
+                    fixedrange=True
+                )
+            )
+            st.plotly_chart(fig_suc, use_container_width=True, config={"displayModeBar": False})
+
+        with col_inf2:
+            st.markdown("#### Participación de Ventas por Familia de Producto")
+            df_fam = df_mes_especifico.groupby("Familia")["Valor"].sum().reset_index()
+            df_fam = df_fam.sort_values(by="Valor", ascending=False)
+
+            paleta_corporativa = [
+                "#2B1B12", "#C29B68", "#4A3222", "#E2D5C3",
+                "#8C7A6B", "#1A365D", "#7A3B2E", "#5C6B73"
+            ]
+
+            fig_fam = px.pie(
+                df_fam,
+                values="Valor",
+                names="Familia",
+                hole=0.45,
+                color_discrete_sequence=paleta_corporativa
+            )
+            fig_fam.update_traces(
+                textposition="inside",
+                textinfo="percent+label",
+                insidetextorientation="radial",
+                hovertemplate="<b>Familia:</b> %{label}<br><b>Ventas:</b> Q %{value:,.2f}<br><b>Participación:</b> %{percent}<extra></extra>"
+            )
+            fig_fam.update_layout(
+                margin=dict(l=10, r=10, t=15, b=10),
+                paper_bgcolor="rgba(0,0,0,0)",
+                legend=dict(
+                    orientation="h",
+                    yanchor="top",
+                    y=-0.05,
+                    xanchor="center",
+                    x=0.5,
+                    font=dict(size=10),
+                    itemclick=False,
+                    itemdoubleclick=False
+                )
+            )
+            st.plotly_chart(fig_fam, use_container_width=True, config={"displayModeBar": False})
+
+
+    
 
 
     # ==========================================
@@ -591,7 +751,7 @@ else:
 
 
 
-   # ==========================================
+    # ==========================================
     # MÓDULO 4: TOP MARGEN REAL (QUETZALES)
     # ==========================================
     elif menu == "📦 Top Margen Real (Quetzales)":
@@ -600,137 +760,177 @@ else:
         df = obtener_datos()
         
         if df is not None:
-            # --- PANEL DE FILTROS COMPLETO CON EXTRACCIÓN INMUNIZADA ---
+            # --- 1. PANEL DE FILTROS COMPLETO CON EXTRACCIÓN INMUNIZADA ---
             f_col1, f_col2, f_col3, f_col4 = st.columns(4)
+        
+        with f_col1:
+            anios_limpios = df["Año"].dropna().astype(str).unique()
+            anios_filtrados = sorted([a for a in anios_limpios if a.strip() != ""])
+            años_disp = ["TODOS"] + anios_filtrados
+            ano_sel = st.selectbox("📅 Año", años_disp, index=len(años_disp)-1, key="tm_ano")
             
-            with f_col1:
-                # Filtrar valores nulos o flotantes erróneos en la columna Año
-                anios_limpios = df["Año"].dropna().astype(str).unique()
-                anios_filtrados = sorted([a for a in anios_limpios if a.strip() != ""])
-                años_disp = ["TODOS"] + anios_filtrados
-                ano_sel = st.selectbox("📅 Año", años_disp, index=len(años_disp)-1)
-                
-            with f_col2:
-                meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-                mes_sel = st.selectbox("📆 Mes", meses_disp)
-                
-            with f_col3:
-                # Convertir a texto estricto y eliminar nulos de las sucursales antes de ordenar
-                tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
-                tiendas_filtradas = sorted([t for t in tiendas_limpias if t.strip() != ""])
-                tiendas_disp = ["TODAS"] + tiendas_filtradas
-                tienda_sel = st.selectbox("🏬 Sucursal", tiendas_disp)
-                
-            with f_col4:
-                # Convertir a texto estricto y eliminar nulos de las familias antes de ordenar
-                familias_limpias = df["Familia"].dropna().astype(str).unique()
-                familias_filtradas = sorted([f for f in familias_limpias if f.strip() != ""])
-                familias_disp = ["TODAS"] + familias_filtradas
-                familia_sel = st.selectbox("📦 Familia de Producto", familias_disp)
-
-
-            # ---------------------------- BOTONES INFO
-
-
-            # --- MAPEO CRONOLÓGICO SEGURO ---
-            meses_map = {
-                "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4, "Mayo": 5, "Junio": 6,
-                "Julio": 7, "Agosto": 8, "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
-            }
+        with f_col2:
+            meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+            mes_sel = st.selectbox("📆 Mes", meses_disp, key="tm_mes")
             
-
-            df_time = df.copy()
-            df_time["Mes_Limpio"] = df_time["Mes"].astype(str).str.strip().str.capitalize()
-            df_time["Mes_Num"] = df_time["Mes_Limpio"].map(meses_map).fillna(1).astype(int)
-
-            # --- APLICACIÓN DE FILTROS EN DATA GENERAL (Para Gráfica de Tendencia Principal) ---
-            if tienda_sel != "TODAS":
-                df_time = df_time[df_time["Nombre TIENDA"].astype(str) == tienda_sel]
-            if familia_sel != "TODAS":
-                df_time = df_time[df_time["Familia"].astype(str) == familia_sel]
-
-            # Base de datos anual inalterada por mes para la primera gráfica de tendencia lineal
-            df_ano_tendencia = df_time[df_time["Año"].astype(str) == str(ano_sel)]
-
-            # --- LOGICA DEL FILTRO DE MES INDEPENDIENTE (Para KPIs y Gráficas de Abajo) ---
-            df_mes_especifico = df_ano_tendencia.copy()
-            if mes_sel != "TODOS":
-                df_mes_especifico = df_mes_especifico[df_mes_especifico["Mes_Limpio"] == mes_sel.capitalize()]
-
-
-            # KPIs Superiores macro recalculados dinámicamente según el mes seleccionado
-            v_totales = df_mes_especifico["Valor"].sum()
-            c_totales = df_mes_especifico["Costo"].sum()
-            m_total_q = v_totales - c_totales
+        with f_col3:
+            tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
+            tiendas_filtradas = sorted([t for t in tiendas_limpias if t.strip() != ""])
+            tiendas_disp = ["TODAS"] + tiendas_filtradas
+            tienda_sel = st.selectbox("🏬 Sucursal", tiendas_disp, key="tm_tienda")
             
-            m1, m2, m3 = st.columns(3)
-            # Si se selecciona un mes, la tarjeta cambia el nombre del título para avisarle al CEO
-            titulo_ventas = f"VENTAS NETAS ({mes_sel.upper()})" if mes_sel != "TODOS" else "VENTAS NETAS TOTALES"
-            titulo_margen = f"MARGEN DE UTILIDAD ({mes_sel.upper()})" if mes_sel != "TODOS" else "MARGEN DE UTILIDAD BRUTA"
-            
-            m1.metric(titulo_ventas, f"Q {v_totales / 1e6:,.2f}M" if v_totales >= 1e6 else f"Q {v_totales / 1e3:,.1f}K" if v_totales >= 1e3 else f"Q {v_totales:,.2f}")
-            m2.metric(titulo_margen, f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}")
+        with f_col4:
+            familias_limpias = df["Familia"].dropna().astype(str).unique()
+            familias_filtradas = sorted([f for f in familias_limpias if f.strip() != ""])
+            familias_disp = ["TODAS"] + familias_filtradas
+            familia_sel = st.selectbox("📦 Familia de Producto", familias_disp, key="tm_familia")
 
+        # --- 2. FILTRADO CRUZADO UNIFICADO (SOPORTA "TODOS" EN AÑO Y MES) ---
+        df_margen = df.copy()
+        df_margen["Mes_Limpio"] = df_margen["Mes"].astype(str).str.strip().str.capitalize()
 
-            # ----------------------------  FIN BOTONES INFO
+        if ano_sel != "TODOS":
+            df_margen = df_margen[df_margen["Año"].astype(str) == str(ano_sel)]
+        if mes_sel != "TODOS":
+            df_margen = df_margen[df_margen["Mes_Limpio"] == mes_sel.capitalize()]
+        if tienda_sel != "TODAS":
+            df_margen = df_margen[df_margen["Nombre TIENDA"].astype(str) == tienda_sel]
+        if familia_sel != "TODAS":
+            df_margen = df_margen[df_margen["Familia"].astype(str) == familia_sel]
 
+        if df_margen.empty:
+            st.warning("⚠️ No se encontraron registros de productos para los filtros seleccionados.")
+            st.stop()
 
+        # Cálculo exacto de utilidad neta
+        df_margen["Margen_Quetzales"] = df_margen["Valor"] - df_margen["Costo"]
 
-                
-            # --- FILTRADO CRUZADO SIMULTÁNEO DE ALTA VELOCIDAD ---
-            df_margen = df.copy()
-            if ano_sel != "TODOS":
-                df_margen = df_margen[df_margen["Año"].astype(str) == str(ano_sel)]
-            if mes_sel != "TODOS":
-                df_margen = df_margen[df_margen["Mes"].astype(str).str.strip().str.capitalize() == mes_sel.capitalize()]
-            if tienda_sel != "TODAS":
-                df_margen = df_margen[df_margen["Nombre TIENDA"].astype(str) == tienda_sel]
-            if familia_sel != "TODAS":
-                df_margen = df_margen[df_margen["Familia"].astype(str) == familia_sel]
-                
-            # Cálculo exacto de la métrica clave solicitada: Utilidad neta real en Quetzales
-            df_margen["Margen_Quetzales"] = df_margen["Valor"] - df_margen["Costo"]
-            
-            # Agrupación precisa consolidando la data transaccional
-            top_productos = df_margen.groupby(["Producto", "Descripcion"]).agg({
-                "Margen_Quetzales": "sum", "Valor": "sum", "Costo": "sum", "Cantidad": "sum"
-            }).reset_index()
-            
-            # Cálculo analítico complementario del porcentaje de rentabilidad bruta
-            top_productos["% Margen Bruto"] = (top_productos["Margen_Quetzales"] / top_productos["Valor"] * 100).fillna(0)
-            
-            # Ordenamiento decreciente para aislar el Top 15 de alto valor
-            top_productos = top_productos.sort_values(by="Margen_Quetzales", ascending=False).head(15).reset_index(drop=True)
-            
-            # --- GRÁFICO DE BARRAS HORIZONTALES PREMIUM ---
-            fig_margen = px.bar(
-                top_productos, x="Margen_Quetzales", y="Descripcion", orientation='h',
-                title="Top 15 Productos con Mayor Retorno Neto en Quetzales (Q)",
-                color_discrete_sequence=[COLOR_ACENTO],
-                hover_data=["Producto", "Cantidad", "% Margen Bruto"]
+        # --- 3. KPIs SUPERIORES COMPLETOS (3 TARJETAS) ---
+        v_totales = df_margen["Valor"].sum()
+        c_totales = df_margen["Costo"].sum()
+        m_total_q = df_margen["Margen_Quetzales"].sum()
+        pct_margen_global = (m_total_q / v_totales * 100) if v_totales != 0 else 0
+
+        def fmt_q(val):
+            if abs(val) >= 1e6:
+                return f"Q {val / 1e6:,.2f}M"
+            elif abs(val) >= 1e3:
+                return f"Q {val / 1e3:,.1f}K"
+            return f"Q {val:,.2f}"
+
+        m1, m2, m3 = st.columns(3)
+        sufijo_mes = f" ({mes_sel.upper()})" if mes_sel != "TODOS" else ""
+        
+        with m1:
+            st.metric(
+                label=f"VENTAS NETAS{sufijo_mes}",
+                value=fmt_q(v_totales),
+                delta=f"Exacto: Q {v_totales:,.2f}"
             )
-            fig_margen.update_layout(
-                paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='white',
-                yaxis={'categoryorder':'total ascending'}, 
-                xaxis_title="Margen de Utilidad Acumulado (Q)", yaxis_title=""
+        with m2:
+            st.metric(
+                label=f"MARGEN DE UTILIDAD{sufijo_mes}",
+                value=fmt_q(m_total_q),
+                delta=f"Costo: {fmt_q(c_totales)}",
+                delta_color="normal"
             )
-            st.plotly_chart(fig_margen, use_container_width=True)
-            
-            # --- TABLA DE AUDITORÍA DIRECTIVA ---
-            st.subheader("📋 Matriz de Auditoría de Margen Real")
-            tabla_formateada = top_productos.copy()
-            tabla_formateada["Margen_Quetzales"] = tabla_formateada["Margen_Quetzales"].map("Q {:,.2f}".format)
-            tabla_formateada["Valor"] = tabla_formateada["Valor"].map("Q {:,.2f}".format)
-            tabla_formateada["Costo"] = tabla_formateada["Costo"].map("Q {:,.2f}".format)
-            tabla_formateada["Cantidad"] = tabla_formateada["Cantidad"].astype(int).map("{:,}".format)
-            tabla_formateada["% Margen Bruto"] = tabla_formateada["% Margen Bruto"].map("{:.1f}%".format)
-            
-            st.dataframe(tabla_formateada, use_container_width=True)
+        with m3:
+            st.metric(
+                label="RENTABILIDAD BRUTA %",
+                value=f"{pct_margen_global:.1f}%",
+                delta=f"{df_margen['Producto'].nunique():,} productos evaluados",
+                delta_color="normal"
+            )
+
+        st.markdown("---")
+
+        # --- 4. AGRUPACIÓN Y SELECTOR DE TOP PRODUCTOS ---
+        c_tit, c_top = st.columns([2.5, 1])
+        with c_tit:
+            st.subheader("🏆 Productos con Mayor Retorno Neto en Quetzales (Q)")
+        with c_top:
+            opcion_top = st.selectbox(
+                "Mostrar en gráfica:",
+                options=["Top 15 Productos", "Top 10 Productos", "Top 25 Productos", "Todos los Productos"],
+                index=0,
+                key="tm_top_sel"
+            )
+
+        top_productos_all = df_margen.groupby(["Producto", "Descripcion"]).agg({
+            "Margen_Quetzales": "sum",
+            "Valor": "sum",
+            "Costo": "sum",
+            "Cantidad": "sum"
+        }).reset_index()
+
+        top_productos_all["% Margen Bruto"] = (top_productos_all["Margen_Quetzales"] / top_productos_all["Valor"] * 100).fillna(0)
+        top_productos_all = top_productos_all.sort_values(by="Margen_Quetzales", ascending=False).reset_index(drop=True)
+
+        if opcion_top == "Top 10 Productos":
+            top_grafica = top_productos_all.head(10).copy()
+        elif opcion_top == "Top 15 Productos":
+            top_grafica = top_productos_all.head(15).copy()
+        elif opcion_top == "Top 25 Productos":
+            top_grafica = top_productos_all.head(25).copy()
         else:
-            st.warning("Por favor realice la carga de la base transaccional histórica para visualizar la matriz de utilidades.")
+            top_grafica = top_productos_all.copy()
 
-     # ==========================================
-    # MÓDULO 5: POR TIENDA & DÍAS
+        # --- 5. GRÁFICO DE BARRAS HORIZONTALES BLINDADO MÓVIL ---
+        fig_margen = px.bar(
+            top_grafica,
+            x="Margen_Quetzales",
+            y="Descripcion",
+            orientation="h",
+            color_discrete_sequence=[COLOR_ACENTO],
+            custom_data=["Producto", "Cantidad", "Valor", "% Margen Bruto"]
+        )
+
+        fig_margen.update_traces(
+            marker_line_color="#2B1B12",
+            marker_line_width=0.8,
+            hovertemplate=(
+                "<b>%{y}</b> (SKU: %{customdata[0]})<br>"
+                "<b>Margen Neto:</b> Q %{x:,.2f}<br>"
+                "<b>Venta Total:</b> Q %{customdata[2]:,.2f}<br>"
+                "<b>Unidades:</b> %{customdata[1]:,.0f} | <b>Margen:</b> %{customdata[3]:.1f}%<extra></extra>"
+            )
+        )
+
+        fig_margen.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="white",
+            margin=dict(l=10, r=20, t=15, b=20),
+            height=max(380, len(top_grafica) * 28),
+            xaxis=dict(
+                title="Margen de Utilidad Acumulado (Q)",
+                tickprefix="Q ",
+                gridcolor="#EAE6DF",
+                fixedrange=True  # <--- Bloqueo táctil horizontal
+            ),
+            yaxis=dict(
+                title="",
+                categoryorder="total ascending",
+                tickfont=dict(size=10),
+                fixedrange=True  # <--- Bloqueo táctil vertical
+            )
+        )
+
+        st.plotly_chart(fig_margen, use_container_width=True, config={"displayModeBar": False})
+
+        # --- 6. TABLA DE AUDITORÍA DIRECTIVA ---
+        st.subheader("📋 Matriz de Auditoría de Margen Real")
+        tabla_formateada = top_grafica.copy()
+        tabla_formateada["Margen_Quetzales"] = tabla_formateada["Margen_Quetzales"].map("Q {:,.2f}".format)
+        tabla_formateada["Valor"] = tabla_formateada["Valor"].map("Q {:,.2f}".format)
+        tabla_formateada["Costo"] = tabla_formateada["Costo"].map("Q {:,.2f}".format)
+        tabla_formateada["Cantidad"] = tabla_formateada["Cantidad"].astype(int).map("{:,}".format)
+        tabla_formateada["% Margen Bruto"] = tabla_formateada["% Margen Bruto"].map("{:.1f}%".format)
+        
+        st.dataframe(tabla_formateada, use_container_width=True, hide_index=True)
+
+     
+    # ==========================================
+    # MÓDULO 5: POR TIENDA & DÍAS (BLINDADO MÓVIL)
     # ==========================================
     elif menu == "🕒 Por Tienda & Días":
         st.title("🕒 Análisis Operacional por Tienda y Días de la Semana")
@@ -738,183 +938,188 @@ else:
         df = obtener_datos()
         
         if df is not None:
-            # --- PANEL DE FILTROS EN COLUMNAS CON EXTRACCIÓN PROTEGIDA ---
+            # --- 1. PANEL DE FILTROS EN COLUMNAS CON EXTRACCIÓN PROTEGIDA ---
             f_col1, f_col2, f_col3 = st.columns(3)
             
             with f_col1:
                 anios_limpios = df["Año"].dropna().astype(str).unique()
                 años_disp = ["TODOS"] + sorted([a for a in anios_limpios if a.strip() != ""])
-                ano_sel = st.selectbox("📅 Seleccione Año", años_disp, index=len(años_disp)-1)
+                ano_sel = st.selectbox("📅 Seleccione Año", años_disp, index=len(años_disp)-1, key="td_v_ano")
                 
             with f_col2:
                 meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-                mes_sel = st.selectbox("📆 Seleccione Mes", meses_disp)
+                mes_sel = st.selectbox("📆 Seleccione Mes", meses_disp, key="td_v_mes")
                 
             with f_col3:
                 tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
                 tiendas_disp = ["TODAS"] + sorted([t for t in tiendas_limpias if t.strip() != ""])
-                tienda_sel = st.selectbox("🏬 Seleccione Sucursal", tiendas_disp)
+                tienda_sel = st.selectbox("🏬 Seleccione Sucursal", tiendas_disp, key="td_v_tienda")
 
-
-            # ---------------------------- BOTONES INFO
-
-
-            # --- MAPEO CRONOLÓGICO SEGURO ---
-            meses_map = {
-                "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4, "Mayo": 5, "Junio": 6,
-                "Julio": 7, "Agosto": 8, "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
-            }
-            
-
-            df_time = df.copy()
-            df_time["Mes_Limpio"] = df_time["Mes"].astype(str).str.strip().str.capitalize()
-            df_time["Mes_Num"] = df_time["Mes_Limpio"].map(meses_map).fillna(1).astype(int)
-
-            # --- APLICACIÓN DE FILTROS EN DATA GENERAL (Para Gráfica de Tendencia Principal) ---
-            if tienda_sel != "TODAS":
-                df_time = df_time[df_time["Nombre TIENDA"].astype(str) == tienda_sel]
-            #  if familia_sel != "TODAS":
-            #    df_time = df_time[df_time["Familia"].astype(str) == familia_sel]
-
-            # Base de datos anual inalterada por mes para la primera gráfica de tendencia lineal
-            df_ano_tendencia = df_time[df_time["Año"].astype(str) == str(ano_sel)]
-
-            # --- LOGICA DEL FILTRO DE MES INDEPENDIENTE (Para KPIs y Gráficas de Abajo) ---
-            df_mes_especifico = df_ano_tendencia.copy()
-            if mes_sel != "TODOS":
-                df_mes_especifico = df_mes_especifico[df_mes_especifico["Mes_Limpio"] == mes_sel.capitalize()]
-
-
-            # KPIs Superiores macro recalculados dinámicamente según el mes seleccionado
-            v_totales = df_mes_especifico["Valor"].sum()
-            c_totales = df_mes_especifico["Costo"].sum()
-            m_total_q = v_totales - c_totales
-            
-            # m1, m2, m3 = st.columns(3)
-            m1, m2 = st.columns(2)
-            # Si se selecciona un mes, la tarjeta cambia el nombre del título para avisarle al CEO
-            titulo_ventas = f"VENTAS NETAS ({mes_sel.upper()})" if mes_sel != "TODOS" else "VENTAS NETAS TOTALES"
-            titulo_margen = f"MARGEN DE UTILIDAD ({mes_sel.upper()})" if mes_sel != "TODOS" else "MARGEN DE UTILIDAD BRUTA"
-            
-            m1.metric(titulo_ventas, f"Q {v_totales / 1e6:,.2f}M" if v_totales >= 1e6 else f"Q {v_totales / 1e3:,.1f}K" if v_totales >= 1e3 else f"Q {v_totales:,.2f}")
-            # m2.metric(titulo_margen, f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}")
-            # m2.metric(titulo_margen , f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}" , f"% {(m_total_q / v_totales)*100:,.1f}")
-            porcentaje_val = (m_total_q / v_totales * 100) if v_totales else 0
-            m_texto = f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}"
-            
-            color, flecha = ("#28a745", "↑") if porcentaje_val >= 0 else ("#dc3545", "↓")
-            m2.markdown(f"<div style='font-size: 14px; color: gray; margin-bottom: -5px;'>{titulo_margen}</div><div style='font-size: 24px; font-weight: bold;'>{m_texto} <span style='font-size: 16px; color: {color}; font-weight: normal; margin-left: 8px;'>{flecha} {abs(porcentaje_val):,.1f}%</span></div>", unsafe_allow_html=True)
-
-            # ----------------------------  FIN BOTONES INFO
-
-
-
-
-            # --- FILTRADO CRUZADO SIMULTÁNEO ---
+            # --- 2. FILTRADO CRUZADO UNIFICADO (SOPORTA "TODOS" EN AÑO Y MES) ---
             df_ops = df.copy()
+            df_ops["Mes_Limpio"] = df_ops["Mes"].astype(str).str.strip().str.capitalize()
+
             if ano_sel != "TODOS":
                 df_ops = df_ops[df_ops["Año"].astype(str) == str(ano_sel)]
             if mes_sel != "TODOS":
-                df_ops = df_ops[df_ops["Mes"].astype(str).str.strip().str.capitalize() == mes_sel.capitalize()]
+                df_ops = df_ops[df_ops["Mes_Limpio"] == mes_sel.capitalize()]
             if tienda_sel != "TODAS":
                 df_ops = df_ops[df_ops["Nombre TIENDA"].astype(str) == tienda_sel]
 
-            # --- NORMALIZACIÓN DEL DÍA DE LA SEMANA ---
+            if df_ops.empty:
+                st.warning("⚠️ No se encontraron registros operacionales para los filtros seleccionados.")
+                st.stop()
+
+            # --- 3. KPIs SUPERIORES EJECUTIVOS (3 TARJETAS COMPLETAS) ---
+            v_totales = df_ops["Valor"].sum()
+            c_totales = df_ops["Costo"].sum()
+            m_total_q = v_totales - c_totales
+            pct_margen = (m_total_q / v_totales * 100) if v_totales != 0 else 0
+            total_tickets = df_ops["Documento"].nunique() if "Documento" in df_ops.columns else 0
+            ticket_prom_global = (v_totales / total_tickets) if total_tickets > 0 else 0
+
+            def fmt_q(val):
+                if abs(val) >= 1e6:
+                    return f"Q {val / 1e6:,.2f}M"
+                elif abs(val) >= 1e3:
+                    return f"Q {val / 1e3:,.1f}K"
+                return f"Q {val:,.2f}"
+
+            m1, m2, m3 = st.columns(3)
+            sufijo_mes = f" ({mes_sel.upper()})" if mes_sel != "TODOS" else ""
+
+            with m1:
+                st.metric(
+                    label=f"VENTAS NETAS{sufijo_mes}",
+                    value=fmt_q(v_totales),
+                    delta=f"Exacto: Q {v_totales:,.2f}"
+                )
+            with m2:
+                st.metric(
+                    label=f"MARGEN DE UTILIDAD{sufijo_mes}",
+                    value=fmt_q(m_total_q),
+                    delta=f"Rentabilidad: {pct_margen:,.1f}%",
+                    delta_color="normal"
+                )
+            with m3:
+                st.metric(
+                    label="TICKET PROMEDIO GLOBAL",
+                    value=f"Q {ticket_prom_global:,.2f}",
+                    delta=f"{total_tickets:,} transacciones registradas",
+                    delta_color="normal"
+                )
+
+            st.markdown("---")
+
+            # --- 4. NORMALIZACIÓN DEL DÍA DE LA SEMANA ---
             if "Dia" in df_ops.columns:
                 df_ops["Dia_Semana"] = df_ops["Dia"].astype(str).str.strip().str.capitalize()
             else:
                 df_ops["Dia_Semana"] = "Desconocido"
 
-            # Diccionario estricto para forzar el orden cronológico natural de la semana
             dias_orden = ["Lunes", "Martes", "Miércoles", "Miercoles", "Jueves", "Viernes", "Sábado", "Sabado", "Domingo"]
             
-            # Agrupación y consolidación operacional
             df_dias = df_ops.groupby("Dia_Semana").agg({
                 "Valor": "sum",
                 "Documento": "nunique",
                 "Cantidad": "sum"
             }).reset_index()
             
-            # Inyección de la métrica: Ticket Promedio
             df_dias["Ticket_Promedio"] = (df_dias["Valor"] / df_dias["Documento"]).fillna(0)
-            
-            # Inyección de índice de ordenamiento contable
             df_dias["Orden_Semana"] = df_dias["Dia_Semana"].apply(lambda x: dias_orden.index(x) if x in dias_orden else 99)
             df_dias = df_dias.sort_values("Orden_Semana").reset_index(drop=True)
             df_dias = df_dias.drop(columns=["Orden_Semana"])
 
-            # --- NUEVA GRÁFICA AVANZADA COMBINADA CON DOBLE EJE Y ---
+            # --- 5. GRÁFICA AVANZADA COMBINADA CON DOBLE EJE Y ---
             from plotly.subplots import make_subplots
             
-            # Crear contenedor con doble eje Y
             fig_combinado = make_subplots(specs=[[{"secondary_y": True}]])
             
-            # 1. Añadir Barras de Venta Acumulada (Eje Y Principal - Izquierdo)
             fig_combinado.add_trace(
                 go.Bar(
                     x=df_dias["Dia_Semana"],
                     y=df_dias["Valor"],
-                    name="Venta Total (Barras)",
+                    name="Venta Total (Q)",
+                    width=0.5,
                     marker_color=COLOR_PRIMARIO,
                     text=df_dias["Valor"],
-                    texttemplate='%{y:,.2s}',
-                    textposition='inside',
-                    hovertemplate="<b>%{x}</b><br>Venta Total: Q %{y:,.2f}<extra></extra>"
+                    texttemplate="Q %{y:,.2s}",
+                    textposition="inside",
+                    customdata=df_dias["Documento"],
+                    hovertemplate="<b>%{x}</b><br><b>Venta Total:</b> Q %{y:,.2f}<br><b>Tickets:</b> %{customdata:,}<extra></extra>"
                 ),
                 secondary_y=False
             )
             
-            # 2. Añadir Línea de Ticket Promedio (Eje Y Secundario - Derecho)
             fig_combinado.add_trace(
                 go.Scatter(
                     x=df_dias["Dia_Semana"],
                     y=df_dias["Ticket_Promedio"],
-                    name="Ticket Promedio (Línea)",
-                    mode='lines+markers+text',
+                    name="Ticket Promedio (Q)",
+                    mode="lines+markers+text",
                     line=dict(color=COLOR_ACENTO, width=4),
-                    marker=dict(size=10, color='#1A365D'),
+                    marker=dict(size=10, color="#1A365D"),
                     text=df_dias["Ticket_Promedio"],
-                    texttemplate='Q %{text:,.0f}',
-                    textposition='top center',
-                    hovertemplate="<b>%{x}</b><br>Ticket Promedio: Q %{y:,.2f}<extra></extra>"
+                    texttemplate="Q %{text:,.0f}",
+                    textposition="top center",
+                    hovertemplate="<b>%{x}</b><br><b>Ticket Promedio:</b> Q %{y:,.2f}<extra></extra>"
                 ),
                 secondary_y=True
             )
-            
-            # Ajustes premium de diseño e inyección de formatos ejecutivos
+            # --- 6. AJUSTES PREMIUM DE DISEÑO Y BLOQUEO TÁCTIL EN CELULAR ---
+            max_venta = df_dias["Valor"].max() if not df_dias.empty else 100
+            max_ticket = df_dias["Ticket_Promedio"].max() if not df_dias.empty else 100
+            min_ticket = df_dias["Ticket_Promedio"].min() if not df_dias.empty else 0
+
             fig_combinado.update_layout(
                 title="Distribución de Ventas y Ticket Promedio por Día de la Semana",
-                paper_bgcolor='rgba(0,0,0,0)',
-                plot_bgcolor='white',
-                margin=dict(l=10, r=10, t=50, b=20),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-                xaxis=dict(showgrid=True, gridcolor='#EAE6DF')
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="white",
+                hovermode="x unified",
+                margin=dict(l=10, r=10, t=55, b=20),
+                legend=dict(
+                    orientation="h",
+                    yanchor="bottom",
+                    y=1.02,
+                    xanchor="right",
+                    x=1,
+                    itemclick=False,
+                    itemdoubleclick=False
+                ),
+                xaxis=dict(
+                    showgrid=True,
+                    gridcolor="#EAE6DF",
+                    fixedrange=True
+                )
             )
             
-            # Formatear el Eje Y izquierdo (Ventas en formato compacto M / k)
             fig_combinado.update_yaxes(
                 title_text="Monto Acumulado (Q)", 
                 showgrid=True, 
-                gridcolor='#EAE6DF', 
+                gridcolor="#EAE6DF", 
                 tickformat=",.2s",
+                range=[0, max_venta * 1.15],
+                fixedrange=True,
                 secondary_y=False
             )
             
-            # Formatear el Eje Y derecho (Ticket promedio exacto)
             fig_combinado.update_yaxes(
                 title_text="Ticket Promedio (Q)", 
                 showgrid=False, 
-                tickformat=",f",
+                tickprefix="Q ",
+                tickformat=",.0f",
+                range=[max(0, min_ticket * 0.85), max_ticket * 1.12],
+                fixedrange=True,
                 secondary_y=True
             )
             
-            st.plotly_chart(fig_combinado, use_container_width=True)
+            st.plotly_chart(fig_combinado, use_container_width=True, config={"displayModeBar": False})
 
             st.markdown("---")
             st.subheader("📋 Matriz de Productividad Semanal")
             
-            # --- MOTOR DE EXPORTACIÓN NATIVA ULTRA COMPATIBLE (CSV UTF-8) ---
-            csv_data = df_dias.to_csv(index=False, sep=';', encoding='utf-8-sig')
+            # --- 7. MOTOR DE EXPORTACIÓN NATIVA ULTRA COMPATIBLE (CSV UTF-8) ---
+            csv_data = df_dias.to_csv(index=False, sep=";", encoding="utf-8-sig")
             
             st.download_button(
                 label="📥 Exportar Matriz Operativa a Excel (CSV)",
@@ -925,14 +1130,13 @@ else:
             )
             st.write("")
 
-            # Formateo de presentación visual para el cuadro de la interfaz del usuario
+            # Formateo de presentación visual para la tabla
             tabla_ops = df_dias.copy()
             tabla_ops["Valor"] = tabla_ops["Valor"].map("Q {:,.2f}".format)
             tabla_ops["Documento"] = tabla_ops["Documento"].astype(int).map("{:,}".format)
             tabla_ops["Ticket_Promedio"] = tabla_ops["Ticket_Promedio"].map("Q {:,.2f}".format)
             tabla_ops["Cantidad"] = tabla_ops["Cantidad"].astype(int).map("{:,}".format)
             
-            # Reorganizamos las columnas para mantener la consistencia
             tabla_ops = tabla_ops[[
                 "Dia_Semana", "Valor", "Documento", "Ticket_Promedio", "Cantidad"
             ]]
@@ -945,9 +1149,12 @@ else:
                 "Cantidad": "Unidades Vendidas"
             })
             
-            st.dataframe(tabla_ops, use_container_width=True)
+            st.dataframe(tabla_ops, use_container_width=True, hide_index=True)
+
         else:
-            st.warning("No hay matriz de datos históricos activa. Cargue un archivo en la primera pestaña.")
+            st.warning("Por favor realice la carga de la base transaccional histórica para visualizar el análisis operacional.")
+
+
             
             
 
