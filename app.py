@@ -96,18 +96,19 @@ else:
     
     # 3. MENÚ PRINCIPAL DEL ERP
     menu = st.sidebar.radio("MENÚ PRINCIPAL:", [
-        "📥 Importar Datos (TXT)", 
         "📊 Resumen CEO & Proyecciones", 
         "📦 Top Margen Real (Quetzales)",
         "🕒 Por Tienda & Días",
-        "🏬 Comparativa Frente a Frente"     
+        "🏬 Comparativa Frente a Frente",     
+        "📥 Importar Datos (TXT)" 
     ])
         # 4. BOTÓN CERRAR SESIÓN ANCLADO AL FONDO EN UN CONTENEDOR FIJO
     st.sidebar.markdown('<div class="sidebar-bottom-container">', unsafe_allow_html=True)
     authenticator.logout('Cerrar Sesión', 'sidebar')
     st.sidebar.markdown('</div>', unsafe_allow_html=True)
     
-    if "menu_actual" not in st.session_state: st.session_state["menu_actual"] = "📥 Importar Datos (TXT)"
+    # if "menu_actual" not in st.session_state: st.session_state["menu_actual"] = "📥 Importar Datos (TXT)"
+    if "menu_actual" not in st.session_state: st.session_state["menu_actual"] = "📊 Resumen CEO & Proyecciones"
     if menu != st.session_state["menu_actual"]:
         st.session_state["menu_actual"] = menu
         st.rerun()
@@ -601,103 +602,90 @@ else:
     
 
 
-    # ==========================================
-    # MÓDULO 3: COMPARATIVA FRENTE A FRENTE
+     # ==========================================
+    # MÓDULO 3: COMPARATIVA FRENTE A FRENTE (BLINDADO MÓVIL)
     # ==========================================
     elif menu == "🏬 Comparativa Frente a Frente":
         st.title("🏬 Comparador de Rendimiento Comercial Frente a Frente")
         df = obtener_datos()
         
         if df is not None:
-            # --- PANEL DE FILTROS SUPERIORES CRUZADOS PROTEGIDOS ---
+            # --- 1. PANEL DE FILTROS SUPERIORES CRUZADOS PROTEGIDOS ---
             f_col1, f_col2, f_col3 = st.columns(3)
             
             with f_col1:
-                # Filtrar valores nulos o flotantes erróneos en la columna Año
                 anios_limpios = df["Año"].dropna().astype(str).unique()
                 anios_filtrados = sorted([a for a in anios_limpios if a.strip() != ""])
                 años_disp = ["TODOS"] + anios_filtrados
-                ano_sel = st.selectbox("📅 Año de Análisis", años_disp, index=len(años_disp)-1)
+                ano_sel = st.selectbox("📅 Año de Análisis", años_disp, index=len(años_disp)-1, key="ff_ano")
                 
             with f_col2:
                 meses_disp = ["TODOS", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-                mes_sel = st.selectbox("📆 Mes de Análisis", meses_disp)
+                mes_sel = st.selectbox("📆 Mes de Análisis", meses_disp, key="ff_mes")
                 
             with f_col3:
-                # Extracción e inmunización estricta de la columna Familia contra nulos
                 familias_limpias = df["Familia"].dropna().astype(str).unique()
                 familias_filtradas = sorted([f for f in familias_limpias if f.strip() != ""])
                 familias_disp = ["TODAS"] + familias_filtradas
-                familia_sel = st.selectbox("📦 Filtrar por Familia", familias_disp)
+                familia_sel = st.selectbox("📦 Filtrar por Familia", familias_disp, key="ff_familia")
 
-            # Filtrado preventivo de la data base según criterios seleccionados
+            # --- 2. NORMALIZACIÓN Y FILTRADO UNIFICADO (SOPORTA "TODOS" EN AÑO) ---
+            meses_map = {
+                "ENERO": 1, "FEBRERO": 2, "MARZO": 3, "ABRIL": 4, "MAYO": 5, "JUNIO": 6,
+                "JULIO": 7, "AGOSTO": 8, "SEPTIEMBRE": 9, "OCTUBRE": 10, "NOVIEMBRE": 11, "DICIEMBRE": 12
+            }
+
             df_filtrado = df.copy()
+            df_filtrado["Mes_Upper"] = df_filtrado["Mes"].astype(str).str.strip().str.upper()
+            df_filtrado["Mes_Num"] = df_filtrado["Mes_Upper"].map(meses_map).fillna(99).astype(int)
+
             if ano_sel != "TODOS":
                 df_filtrado = df_filtrado[df_filtrado["Año"].astype(str) == str(ano_sel)]
             if mes_sel != "TODOS":
-                df_filtrado = df_filtrado[df_filtrado["Mes"].astype(str).str.strip().str.capitalize() == mes_sel.capitalize()]
+                df_filtrado = df_filtrado[df_filtrado["Mes_Upper"] == mes_sel.strip().upper()]
             if familia_sel != "TODAS":
                 df_filtrado = df_filtrado[df_filtrado["Familia"].astype(str) == familia_sel]
 
+            if df_filtrado.empty:
+                st.warning("⚠️ No se encontraron registros para los filtros seleccionados.")
+                st.stop()
 
-            # ---------------------------- BOTONES INFO
-
-
-            # --- MAPEO CRONOLÓGICO SEGURO ---
-            meses_map = {
-                "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4, "Mayo": 5, "Junio": 6,
-                "Julio": 7, "Agosto": 8, "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
-            }
-            
-
-            df_time = df.copy()
-            df_time["Mes_Limpio"] = df_time["Mes"].astype(str).str.strip().str.capitalize()
-            df_time["Mes_Num"] = df_time["Mes_Limpio"].map(meses_map).fillna(1).astype(int)
-
-            # --- APLICACIÓN DE FILTROS EN DATA GENERAL (Para Gráfica de Tendencia Principal) ---
-            #if tienda_sel != "TODAS":
-            #    df_time = df_time[df_time["Nombre TIENDA"].astype(str) == tienda_sel]
-            if familia_sel != "TODAS":
-                df_time = df_time[df_time["Familia"].astype(str) == familia_sel]
-
-            # Base de datos anual inalterada por mes para la primera gráfica de tendencia lineal
-            df_ano_tendencia = df_time[df_time["Año"].astype(str) == str(ano_sel)]
-
-            # --- LOGICA DEL FILTRO DE MES INDEPENDIENTE (Para KPIs y Gráficas de Abajo) ---
-            df_mes_especifico = df_ano_tendencia.copy()
-            if mes_sel != "TODOS":
-                df_mes_especifico = df_mes_especifico[df_mes_especifico["Mes_Limpio"] == mes_sel.capitalize()]
-
-
-            # KPIs Superiores macro recalculados dinámicamente según el mes seleccionado
-            v_totales = df_mes_especifico["Valor"].sum()
-            c_totales = df_mes_especifico["Costo"].sum()
+            # --- 3. KPIs SUPERIORES MACRO (3 TARJETAS COMPLETAS) ---
+            v_totales = df_filtrado["Valor"].sum()
+            c_totales = df_filtrado["Costo"].sum()
             m_total_q = v_totales - c_totales
-            
+            pct_margen_global = (m_total_q / v_totales * 100) if v_totales != 0 else 0
+
+            def fmt_q(val):
+                if abs(val) >= 1e6:
+                    return f"Q {val / 1e6:,.2f}M"
+                elif abs(val) >= 1e3:
+                    return f"Q {val / 1e3:,.1f}K"
+                return f"Q {val:,.2f}"
+
             m1, m2, m3 = st.columns(3)
-            # Si se selecciona un mes, la tarjeta cambia el nombre del título para avisarle al CEO
             titulo_ventas = f"VENTAS NETAS ({mes_sel.upper()})" if mes_sel != "TODOS" else "VENTAS NETAS TOTALES"
             titulo_margen = f"MARGEN DE UTILIDAD ({mes_sel.upper()})" if mes_sel != "TODOS" else "MARGEN DE UTILIDAD BRUTA"
             
-            m1.metric(titulo_ventas, f"Q {v_totales / 1e6:,.2f}M" if v_totales >= 1e6 else f"Q {v_totales / 1e3:,.1f}K" if v_totales >= 1e3 else f"Q {v_totales:,.2f}")
-            m2.metric(titulo_margen, f"Q {m_total_q / 1e6:,.2f}M" if m_total_q >= 1e6 else f"Q {m_total_q / 1e3:,.1f}K" if m_total_q >= 1e3 else f"Q {m_total_q:,.2f}")
-
-
-            # ----------------------------  FIN BOTONES INFO
-
+            with m1:
+                st.metric(titulo_ventas, fmt_q(v_totales), f"Exacto: Q {v_totales:,.2f}")
+            with m2:
+                st.metric(titulo_margen, fmt_q(m_total_q), f"Rentabilidad: {pct_margen_global:,.1f}%")
+            with m3:
+                st.metric("SUCURSALES ACTIVAS", f"{df_filtrado['Nombre TIENDA'].nunique()} tiendas", f"Costo: {fmt_q(c_totales)}")
 
             st.markdown("---")
             
-            # Extracción protegida de la lista de sucursales para los selectores paralelos
+            # --- 4. SELECTORES PARALELOS TIENDA A vs TIENDA B ---
             tiendas_limpias = df["Nombre TIENDA"].dropna().astype(str).unique()
             tiendas_disponibles = sorted([t for t in tiendas_limpias if t.strip() != ""])
             
             col_t1, col_t2 = st.columns(2)
             with col_t1:
-                tienda_a = st.selectbox("🏬 Seleccione Tienda A (Control)", tiendas_disponibles, index=0)
+                tienda_a = st.selectbox("🏬 Seleccione Tienda A (Control)", tiendas_disponibles, index=0, key="ff_tienda_a")
             with col_t2:
                 idx_b = 1 if len(tiendas_disponibles) > 1 else 0
-                tienda_b = st.selectbox("🏬 Seleccione Tienda B (Objetivo)", tiendas_disponibles, index=idx_b)
+                tienda_b = st.selectbox("🏬 Seleccione Tienda B (Objetivo)", tiendas_disponibles, index=idx_b, key="ff_tienda_b")
                 
             df_a = df_filtrado[df_filtrado["Nombre TIENDA"].astype(str) == tienda_a]
             df_b = df_filtrado[df_filtrado["Nombre TIENDA"].astype(str) == tienda_b]
@@ -726,28 +714,92 @@ else:
                 st.metric("MARGEN NETO GENERADO", f"Q {m_b / 1e6:,.2f}M" if m_b >= 1e5 else f"Q {m_b:,.2f}", delta=f"Q {(m_b - m_a):,.2f}")
                 st.metric("UNIDADES VENDIDAS", f"{int(u_b):,}", delta=f"{int(u_b - u_a):,}")
                 st.metric("TICKET PROMEDIO", f"Q {ticket_b:,.2f}", delta=f"Q {(ticket_b - ticket_a):,.2f}")
-                
-            st.markdown("---")
+
+                st.markdown("---")
             st.subheader("📊 Comparativa Mensual Cruzada de Ventas")
             
-            df_g_a = df_a.groupby("Mes").agg({"Valor":"sum"}).reset_index()
-            df_g_a["Tienda"] = tienda_a
-            df_g_b = df_b.groupby("Mes").agg({"Valor":"sum"}).reset_index()
-            df_g_b["Tienda"] = tienda_b
-            df_grafico_comp = pd.concat([df_g_a, df_g_b])
-            
-            mes_orden = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-            fig_comp = px.bar(
-                df_grafico_comp, x="Mes", y="Valor", color="Tienda", barmode="group",
-                category_orders={"Mes": mes_orden}, color_discrete_sequence=[COLOR_PRIMARIO, COLOR_ACENTO]
-            )
-            fig_comp.update_layout(
-                paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='white',
-                xaxis_title="", yaxis_title="Ventas (Q)", margin=dict(l=10, r=10, t=10, b=10)
-            )
-            st.plotly_chart(fig_comp, use_container_width=True)
+            # --- 5. AGRUPACIÓN CRONOLÓGICA (EVITA ORDEN ALFABÉTICO Y SUMAS ENTRE AÑOS) ---
+            df_ambas = pd.concat([df_a, df_b], ignore_index=True)
+
+            if not df_ambas.empty:
+                df_ambas["Año_Int"] = df_ambas["Año"].astype(int)
+                varios_anos = df_ambas["Año_Int"].nunique() > 1
+
+                # Plantilla completa de periodos ordenados para que ambas tiendas compartan el mismo eje
+                periodos = df_ambas[["Año_Int", "Mes_Num", "Mes_Upper"]].drop_duplicates().sort_values(["Año_Int", "Mes_Num"])
+                periodos["Etiqueta_X"] = periodos.apply(
+                    lambda r: f"{r['Mes_Upper'][:3]} {str(r['Año_Int'])[-2:]}" if varios_anos else r["Mes_Upper"],
+                    axis=1
+                )
+                orden_eje_x = periodos["Etiqueta_X"].tolist()
+
+                def preparar_serie_tienda(df_sub, nombre_t):
+                    df_temp = df_sub.copy()
+                    df_temp["Año_Int"] = df_temp["Año"].astype(int)
+                    grp = df_temp.groupby(["Año_Int", "Mes_Num", "Mes_Upper"])["Valor"].sum().reset_index()
+                    merged = pd.merge(periodos, grp, on=["Año_Int", "Mes_Num", "Mes_Upper"], how="left").fillna({"Valor": 0})
+                    merged["Tienda"] = nombre_t
+                    return merged
+
+                df_serie_a = preparar_serie_tienda(df_a, tienda_a)
+                df_serie_b = preparar_serie_tienda(df_b, tienda_b)
+
+                fig_comp = go.Figure()
+
+                fig_comp.add_trace(go.Bar(
+                    x=df_serie_a["Etiqueta_X"],
+                    y=df_serie_a["Valor"],
+                    name=tienda_a,
+                    marker_color=COLOR_PRIMARIO,
+                    hovertemplate=f"<b>{tienda_a}:</b> Q %{{y:,.2f}}<extra></extra>"
+                ))
+
+                fig_comp.add_trace(go.Bar(
+                    x=df_serie_b["Etiqueta_X"],
+                    y=df_serie_b["Valor"],
+                    name=tienda_b,
+                    marker_color=COLOR_ACENTO,
+                    hovertemplate=f"<b>{tienda_b}:</b> Q %{{y:,.2f}}<extra></extra>"
+                ))
+
+                fig_comp.update_layout(
+                    barmode="group",
+                    hovermode="x unified",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="white",
+                    margin=dict(l=10, r=10, t=40, b=20),
+                    legend=dict(
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.02,
+                        xanchor="left",
+                        x=0,
+                        itemclick=False,
+                        itemdoubleclick=False
+                    ),
+                    xaxis=dict(
+                        title="",
+                        type="category",
+                        categoryorder="array",
+                        categoryarray=orden_eje_x,
+                        tickangle=-45 if varios_anos else 0,
+                        tickfont=dict(size=10),
+                        fixedrange=True
+                    ),
+                    yaxis=dict(
+                        title="Ventas (Q)",
+                        gridcolor="#EAE6DF",
+                        tickprefix="Q ",
+                        fixedrange=True
+                    )
+                )
+
+                st.plotly_chart(fig_comp, use_container_width=True, config={"displayModeBar": False})
+            else:
+                st.info("ℹ️ No hay datos comparativos para las tiendas y filtros seleccionados.")
         else:
-            st.warning("No hay datos cargados para efectuar comparativas entre tiendas.")
+            st.warning("No hay datos cargados.")
+
 
 
 
